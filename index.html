@@ -1,0 +1,646 @@
+<!doctype html>
+<html class="h-full">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IELTS Exam Management System</title>
+    <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+    <script src="https://cdn.jsdelivr.net/npm/lucide@0.263.0/dist/umd/lucide.min.js"></script>
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getFirestore, collection, addDoc, getDocs, serverTimestamp, query, doc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+        const auth = getAuth(app);
+        
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'ielts-master-pro-v2';
+
+        // Global exposing for legacy script access
+        window.db = db;
+        window.collection = collection;
+        window.addDoc = addDoc;
+        window.getDocs = getDocs;
+        window.onSnapshot = onSnapshot;
+        window.serverTimestamp = serverTimestamp;
+        window.doc = doc;
+        window.deleteDoc = deleteDoc;
+        window.appId = appId;
+        window.auth = auth;
+        window.apiKey = ""; 
+
+        const initAuth = async () => {
+            try {
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+            } catch (err) {
+                console.error("Auth Error:", err);
+            }
+        };
+
+        initAuth();
+
+        onAuthStateChanged(auth, (user) => {
+            window.user = user;
+            if (user) {
+                if (typeof loadBank === 'function') loadBank();
+                if (typeof loadSubs === 'function') loadSubs();
+            }
+        });
+    </script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f8fafc; }
+        .bg-ielts { background: #004a99; }
+        .spinner { animation: spin 1s linear infinite; }
+        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        .custom-scroll::-webkit-scrollbar { width: 6px; }
+        .custom-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        .logo-square {
+            background: #004a99;
+            box-shadow: 0 4px 12px rgba(0, 74, 153, 0.2);
+        }
+    </style>
+</head>
+<body class="h-full overflow-hidden text-slate-800">
+    <div id="app" class="h-full flex flex-col">
+        
+        <!-- LOGIN VIEW -->
+        <div id="view-login" class="flex-1 flex flex-col items-center justify-center p-6 bg-slate-50">
+            <div class="bg-white p-10 rounded-[2.5rem] shadow-2xl max-w-md w-full border border-slate-100 relative overflow-hidden">
+                <div class="absolute -top-24 -right-24 w-48 h-48 bg-blue-50 rounded-full opacity-50"></div>
+                <div class="absolute -bottom-24 -left-24 w-48 h-48 bg-slate-50 rounded-full opacity-50"></div>
+                
+                <button onclick="document.getElementById('modal-auth').classList.remove('hidden')" class="absolute top-6 right-6 text-slate-300 hover:text-blue-600 transition-colors z-10">
+                    <i data-lucide="lock" class="w-5 h-5"></i>
+                </button>
+
+                <div class="text-center mb-10 relative z-10">
+                    <div class="logo-square text-white w-20 h-20 flex items-center justify-center rounded-2xl mx-auto mb-6">
+                        <span class="text-xl font-[800] tracking-tight">IELTS</span>
+                    </div>
+                    <h1 class="text-2xl font-black text-slate-900 uppercase tracking-tight leading-tight">Online Testing</h1>
+                    <div class="h-1 w-10 bg-blue-600 mx-auto mt-3 rounded-full"></div>
+                    <p class="text-[10px] font-bold text-slate-400 mt-6 uppercase tracking-[0.2em]">Candidate Entrance Portal</p>
+                </div>
+
+                <div class="space-y-4 relative z-10">
+                    <div class="group">
+                        <label class="text-[10px] font-black text-slate-400 uppercase ml-4 mb-1 block">Full Name</label>
+                        <input type="text" id="std-name" class="w-full px-5 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white font-semibold transition-all" placeholder="Enter your name">
+                    </div>
+                    <div class="group">
+                        <label class="text-[10px] font-black text-slate-400 uppercase ml-4 mb-1 block">Email Address</label>
+                        <input type="email" id="std-email" class="w-full px-5 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white font-semibold transition-all" placeholder="yourname@example.com">
+                    </div>
+                    <button onclick="startTest()" class="w-full bg-ielts text-white py-4 mt-4 rounded-2xl font-bold shadow-lg hover:opacity-90 active:scale-[0.98] transition-all flex items-center justify-center gap-2 group">
+                        Start Examination
+                        <i data-lucide="arrow-right" class="w-4 h-4 group-hover:translate-x-1 transition-transform"></i>
+                    </button>
+                    <p class="text-center text-[9px] text-slate-400 mt-5 px-4 font-medium italic">Please ensure your internet connection is stable before beginning the test.</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- ADMIN VIEW -->
+        <div id="view-admin" class="hidden h-full flex flex-col bg-white">
+            <header class="h-16 bg-white border-b px-8 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="bg-ielts text-white p-2 rounded-lg"><i data-lucide="layout-dashboard" class="w-5 h-5"></i></div>
+                    <h2 class="font-black text-lg uppercase tracking-wider">Administration Panel</h2>
+                </div>
+                <div class="flex bg-slate-100 p-1 rounded-xl">
+                    <button id="admin-tab-btn-bank" onclick="switchAdminTab('bank')" class="px-5 py-1.5 rounded-lg text-xs font-bold uppercase bg-white shadow-sm transition-all">Question Bank</button>
+                    <button id="admin-tab-btn-subs" onclick="switchAdminTab('subs')" class="px-5 py-1.5 rounded-lg text-xs font-bold uppercase text-slate-500 transition-all">Submissions</button>
+                </div>
+                <button onclick="location.reload()" class="text-slate-400 hover:text-red-500 transition-colors"><i data-lucide="power"></i></button>
+            </header>
+
+            <main class="flex-1 overflow-hidden flex">
+                <!-- Question Bank Tab -->
+                <div id="admin-tab-bank" class="flex-1 flex overflow-hidden">
+                    <div class="w-1/2 p-6 overflow-y-auto custom-scroll bg-slate-50 border-r">
+                        <div class="bg-white p-8 rounded-3xl shadow-sm border space-y-5">
+                            <div class="flex items-center justify-between">
+                                <h3 class="font-black text-blue-600 uppercase text-sm">Create Question</h3>
+                                <select id="ai-task-target" class="text-xs font-bold border rounded-lg px-2 py-1 outline-none focus:ring-1 focus:ring-blue-500" onchange="toggleFormMode()">
+                                    <option value="1">Task 1 (Report)</option>
+                                    <option value="2" selected>Task 2 (Essay)</option>
+                                </select>
+                            </div>
+
+                            <div class="flex gap-2">
+                                <button onclick="setEditorMode('manual')" id="btn-mode-manual" class="flex-1 py-2 rounded-lg text-[10px] font-black uppercase bg-blue-600 text-white shadow-md transition-all">Manual Entry</button>
+                                <button onclick="setEditorMode('ai')" id="btn-mode-ai" class="flex-1 py-2 rounded-lg text-[10px] font-black uppercase bg-slate-100 text-slate-500 transition-all">AI Scan Scan</button>
+                            </div>
+
+                            <div id="ai-section" class="hidden space-y-4">
+                                <div id="upload-box" class="border-2 border-dashed border-slate-200 rounded-2xl p-6 text-center cursor-pointer relative group bg-slate-50 hover:bg-white transition-all">
+                                    <input type="file" id="file-input" class="absolute inset-0 opacity-0 cursor-pointer" accept="image/*" onchange="handleFileUpload(this)">
+                                    <div id="upload-idle">
+                                        <i data-lucide="image" class="w-8 h-8 mx-auto mb-2 text-slate-300"></i>
+                                        <p class="text-[10px] font-bold text-slate-400 uppercase tracking-widest text-wrap">Upload Chart Image</p>
+                                    </div>
+                                    <img id="upload-preview" class="hidden max-h-40 mx-auto rounded-lg shadow-md border bg-white p-1">
+                                </div>
+                                <button id="btn-ai-process" onclick="processAI()" class="w-full bg-slate-900 text-white py-3 rounded-xl font-bold flex items-center justify-center gap-2 text-sm hover:bg-black disabled:opacity-50">
+                                    <i data-lucide="sparkles" class="w-4 h-4 text-blue-400"></i> Analyze & Generate (AI)
+                                </button>
+                            </div>
+
+                            <div class="space-y-4 pt-4 border-t">
+                                <div>
+                                    <label class="text-[10px] font-black text-slate-400 uppercase ml-1">Topic Title</label>
+                                    <input type="text" id="ai-res-title" class="w-full p-4 bg-slate-50 rounded-xl font-bold border-none ring-1 ring-slate-100 focus:ring-blue-500 outline-none" placeholder="e.g. Bar Chart - Global Warming">
+                                </div>
+                                <div id="ai-res-unit-container" class="hidden">
+                                    <label class="text-[10px] font-black text-slate-400 uppercase ml-1">Measurement Unit</label>
+                                    <input type="text" id="ai-res-unit" oninput="updateLiveChart()" class="w-full p-4 bg-slate-50 rounded-xl font-bold border-none ring-1 ring-slate-100 focus:ring-blue-500 outline-none" placeholder="e.g. Percentage (%), Millions...">
+                                </div>
+                                <div>
+                                    <label class="text-[10px] font-black text-slate-400 uppercase ml-1">Question Prompt</label>
+                                    <textarea id="ai-res-prompt" class="w-full p-4 bg-slate-50 rounded-xl font-semibold border-none ring-1 ring-slate-100 focus:ring-blue-500 outline-none h-24 text-sm" placeholder="The question instructions..."></textarea>
+                                </div>
+                                
+                                <div id="ai-res-chart-container" class="space-y-3 hidden">
+                                    <label class="text-[10px] font-black text-slate-400 uppercase ml-1">Chart Configuration (JSON)</label>
+                                    <textarea id="ai-res-chart" oninput="updateLiveChart()" class="w-full p-4 bg-slate-50 rounded-xl font-mono text-[10px] ring-1 ring-slate-100 outline-none h-32" placeholder='{"type":"bar", "data":{...}}'></textarea>
+                                    <div class="p-4 bg-slate-100 rounded-2xl flex flex-col items-center justify-center min-h-[200px] border border-dashed border-slate-200 overflow-hidden relative">
+                                        <img id="ai-live-chart" src="" class="hidden max-w-full relative z-10 shadow-sm rounded-lg">
+                                        <p id="chart-hint" class="text-[10px] font-bold text-slate-400">Chart preview will appear here</p>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <button id="btn-save" onclick="saveToCloud()" class="w-full bg-ielts text-white py-4 rounded-xl font-bold shadow-lg hover:opacity-95 transition-all flex items-center justify-center gap-2">
+                                <i data-lucide="check-circle" class="w-5 h-5"></i>
+                                Save Question
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="w-1/2 p-6 overflow-y-auto custom-scroll space-y-8 bg-white">
+                        <h3 class="font-black text-slate-900 uppercase">Manage Bank</h3>
+                        <div>
+                            <h4 class="text-[10px] font-black text-blue-600 mb-4 border-b pb-1">TASK 1 (<span id="count-t1">0</span>)</h4>
+                            <div id="list-t1" class="space-y-2"></div>
+                        </div>
+                        <div>
+                            <h4 class="text-[10px] font-black text-emerald-600 mb-4 border-b pb-1">TASK 2 (<span id="count-t2">0</span>)</h4>
+                            <div id="list-t2" class="space-y-2"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Submissions Tab -->
+                <div id="admin-tab-subs" class="hidden flex-1 flex overflow-hidden">
+                    <div class="w-80 border-r bg-slate-50 overflow-y-auto p-4 flex flex-col gap-2" id="admin-subs-list"></div>
+                    <div class="flex-1 overflow-y-auto p-12 bg-white" id="admin-subs-detail">
+                         <div class="text-center mt-20">
+                            <i data-lucide="file-text" class="w-12 h-12 mx-auto text-slate-200 mb-4"></i>
+                            <p class="text-slate-300 font-bold">Select a submission to review details</p>
+                         </div>
+                    </div>
+                </div>
+            </main>
+        </div>
+
+        <!-- EXAM VIEW -->
+        <div id="view-exam" class="hidden h-full flex flex-col bg-white">
+            <header class="h-16 border-b flex items-center justify-between px-8 bg-white z-10 shadow-sm">
+                <div class="flex items-center gap-4">
+                    <div class="bg-ielts text-white px-3 py-1.5 rounded-lg font-black italic shadow-inner text-sm">IELTS</div>
+                    <div class="flex flex-col border-l pl-4">
+                        <span id="std-display-name" class="text-xs font-black text-slate-800 uppercase leading-none"></span>
+                        <span id="std-display-email" class="text-[10px] font-bold text-slate-400 mt-1"></span>
+                    </div>
+                </div>
+                <div id="exam-timer" class="font-mono font-black text-2xl text-red-600 bg-red-50 px-6 py-1 rounded-full border border-red-100">60:00</div>
+                <button onclick="submitExam()" class="bg-amber-400 hover:bg-amber-500 px-8 py-2.5 rounded-xl font-black text-[11px] uppercase transition-colors">Finish and Submit</button>
+            </header>
+            <div class="flex-1 flex overflow-hidden">
+                <div class="w-1/2 p-12 overflow-y-auto custom-scroll border-r bg-white" id="exam-question-side"></div>
+                <div class="w-1/2 bg-slate-50 flex flex-col p-6">
+                    <div class="flex justify-between items-center mb-4">
+                        <div class="bg-white px-4 py-2 rounded-xl shadow-sm border text-[10px] font-black text-slate-500 uppercase" id="exam-wc">0 words</div>
+                        <div class="flex bg-slate-200/50 p-1 rounded-xl">
+                            <button onclick="switchExamPart(0)" id="ex-btn-0" class="px-6 py-2 rounded-lg text-[10px] font-black uppercase transition-all">Task 1</button>
+                            <button onclick="switchExamPart(1)" id="ex-btn-1" class="px-6 py-2 rounded-lg text-[10px] font-black uppercase transition-all">Task 2</button>
+                        </div>
+                    </div>
+                    <textarea id="exam-text" class="flex-1 w-full p-12 rounded-[2.5rem] shadow-inner outline-none text-lg leading-relaxed resize-none border-none bg-white ring-1 ring-slate-100 focus:ring-blue-400" placeholder="Type your response here..."></textarea>
+                </div>
+            </div>
+        </div>
+
+        <!-- AUTH MODAL -->
+        <div id="modal-auth" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-6">
+            <div class="bg-white p-12 rounded-[3rem] shadow-2xl max-w-xs w-full text-center border">
+                <h3 class="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-8">Admin Access</h3>
+                <input type="password" id="admin-code" class="w-full text-center py-5 bg-slate-50 rounded-2xl mb-8 text-3xl font-black outline-none ring-2 ring-transparent focus:ring-blue-500" placeholder="0000">
+                <div class="flex gap-3">
+                    <button onclick="document.getElementById('modal-auth').classList.add('hidden')" class="flex-1 py-4 font-bold text-slate-400 text-xs">Cancel</button>
+                    <button onclick="verifyAdmin()" class="flex-1 bg-ielts text-white py-4 rounded-2xl font-bold shadow-lg text-xs uppercase">Enter</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const MASTER_CODE = "6869";
+        let currentImgBase64 = null;
+        let testQuestions = [];
+        let testAnswers = ["", ""];
+        let currentTestIdx = 0;
+        let timerSeconds = 3600;
+        let timerId = null;
+
+        // --- UTILS ---
+        function handleFileUpload(input) {
+            const file = input.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                currentImgBase64 = e.target.result;
+                document.getElementById('upload-preview').src = currentImgBase64;
+                document.getElementById('upload-preview').classList.remove('hidden');
+                document.getElementById('upload-idle').classList.add('hidden');
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function setEditorMode(mode) {
+            const isAI = mode === 'ai';
+            document.getElementById('btn-mode-ai').className = isAI ? "flex-1 py-2 rounded-lg text-[10px] font-black uppercase bg-blue-600 text-white shadow-md" : "flex-1 py-2 rounded-lg text-[10px] font-black uppercase bg-slate-100 text-slate-500";
+            document.getElementById('btn-mode-manual').className = !isAI ? "flex-1 py-2 rounded-lg text-[10px] font-black uppercase bg-blue-600 text-white shadow-md" : "flex-1 py-2 rounded-lg text-[10px] font-black uppercase bg-slate-100 text-slate-500";
+            document.getElementById('ai-section').classList.toggle('hidden', !isAI);
+        }
+
+        function toggleFormMode() {
+            const val = document.getElementById('ai-task-target').value;
+            const isT1 = val === "1";
+            document.getElementById('ai-res-unit-container').classList.toggle('hidden', !isT1);
+            document.getElementById('ai-res-chart-container').classList.toggle('hidden', !isT1);
+        }
+
+        function switchAdminTab(tab) {
+            const isBank = tab === 'bank';
+            document.getElementById('admin-tab-bank').classList.toggle('hidden', !isBank);
+            document.getElementById('admin-tab-subs').classList.toggle('hidden', isBank);
+            document.getElementById('admin-tab-btn-bank').className = isBank ? "px-5 py-1.5 rounded-lg text-xs font-bold uppercase bg-white shadow-sm" : "px-5 py-1.5 rounded-lg text-xs font-bold uppercase text-slate-500";
+            document.getElementById('admin-tab-btn-subs').className = !isBank ? "px-5 py-1.5 rounded-lg text-xs font-bold uppercase bg-white shadow-sm" : "px-5 py-1.5 rounded-lg text-xs font-bold uppercase text-slate-500";
+            if (!isBank) loadSubs();
+        }
+
+        function verifyAdmin() {
+            const code = document.getElementById('admin-code').value;
+            if (code === MASTER_CODE) {
+                document.getElementById('modal-auth').classList.add('hidden');
+                document.getElementById('view-login').classList.add('hidden');
+                document.getElementById('view-admin').classList.remove('hidden');
+                lucide.createIcons();
+            } else {
+                alert("Incorrect administrative code.");
+            }
+        }
+
+        // --- AI SCAN LOGIC ---
+        async function processAI() {
+            if(!currentImgBase64) return alert("Please upload an image first!");
+            
+            const btn = document.getElementById('btn-ai-process');
+            const taskType = document.getElementById('ai-task-target').value;
+            btn.disabled = true;
+            btn.innerHTML = `<i data-lucide="loader-2" class="spinner w-4 h-4"></i> Analyzing...`;
+            lucide.createIcons();
+
+            const systemPrompt = `You are an IELTS Writing Assistant. Analyze the image to identify chart type, data points, and the unit of measurement. Return ONLY valid JSON. 
+            Structure: { "title": "Chart Title", "unit": "Unit Name", "prompt": "Question text...", "chartConfig": { "type": "bar|line|pie", "data": { "labels": [], "datasets": [{"label": "...", "data": []}] } } } 
+            Use professional blue/grey themes for chart data.`;
+
+            try {
+                const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${window.apiKey}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        contents: [{
+                            parts: [
+                                { text: systemPrompt },
+                                { inlineData: { mimeType: "image/png", data: currentImgBase64.split(',')[1] } }
+                            ]
+                        }]
+                    })
+                });
+
+                const result = await res.json();
+                let rawText = result.candidates?.[0]?.content?.parts?.[0]?.text || "";
+                const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+                if (!jsonMatch) throw new Error("Invalid AI response format");
+                
+                const json = JSON.parse(jsonMatch[0]);
+
+                document.getElementById('ai-res-title').value = json.title || "";
+                document.getElementById('ai-res-unit').value = json.unit || "";
+                document.getElementById('ai-res-prompt').value = json.prompt || "";
+                
+                if(taskType === "1" && json.chartConfig) {
+                    const colors = ['#004a99', '#10b981', '#f59e0b', '#6366f1'];
+                    if (json.chartConfig.data && json.chartConfig.data.datasets) {
+                        json.chartConfig.data.datasets.forEach((ds, idx) => {
+                            ds.backgroundColor = colors[idx % colors.length] + 'cc';
+                            ds.borderColor = colors[idx % colors.length];
+                        });
+                    }
+                    document.getElementById('ai-res-chart').value = JSON.stringify(json.chartConfig, null, 2);
+                    updateLiveChart();
+                }
+            } catch(e) {
+                console.error(e);
+                alert("AI failed to process the image. Please try manual entry.");
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = `<i data-lucide="sparkles" class="w-4 h-4 text-blue-400"></i> Analyze & Generate (AI)`;
+                lucide.createIcons();
+            }
+        }
+
+        function updateLiveChart() {
+            const val = document.getElementById('ai-res-chart').value;
+            const unit = document.getElementById('ai-res-unit').value;
+            const img = document.getElementById('ai-live-chart');
+            const hint = document.getElementById('chart-hint');
+            
+            if(!val) { img.classList.add('hidden'); hint.classList.remove('hidden'); return; }
+            
+            try {
+                const config = JSON.parse(val);
+                if (unit) {
+                    config.options = config.options || {};
+                    config.options.title = { display: true, text: `Unit: ${unit}`, fontSize: 14 };
+                }
+                const url = `https://quickchart.io/chart?c=${encodeURIComponent(JSON.stringify(config))}&w=600&h=400&bkg=white`;
+                img.src = url; 
+                img.onload = () => { img.classList.remove('hidden'); hint.classList.add('hidden'); };
+            } catch(e) { 
+                img.classList.add('hidden'); 
+            }
+        }
+
+        // --- DATABASE OPERATIONS ---
+        async function saveToCloud() {
+            if (!window.db || !window.user) return alert("System connecting...");
+            
+            const btn = document.getElementById('btn-save');
+            const type = document.getElementById('ai-task-target').value;
+            const title = document.getElementById('ai-res-title').value.trim();
+            const unit = document.getElementById('ai-res-unit').value.trim();
+            const prompt = document.getElementById('ai-res-prompt').value.trim();
+            const chartData = document.getElementById('ai-res-chart').value.trim();
+            
+            if(!title || !prompt) return alert("Title and Prompt are required!");
+
+            btn.disabled = true;
+            btn.innerHTML = `<i data-lucide="loader-2" class="spinner w-4 h-4"></i> Saving...`;
+            lucide.createIcons();
+
+            try {
+                const colRef = window.collection(window.db, 'artifacts', window.appId, 'public', 'data', `bank_task${type}`);
+                await window.addDoc(colRef, { 
+                    title, 
+                    unit: (type === "1") ? unit : "",
+                    prompt, 
+                    chartConfig: (type === "1") ? chartData : "", 
+                    createdAt: window.serverTimestamp() 
+                });
+                
+                alert("Question saved successfully!");
+                loadBank();
+                
+                // Reset form
+                ['ai-res-title', 'ai-res-unit', 'ai-res-prompt', 'ai-res-chart'].forEach(id => document.getElementById(id).value = "");
+                document.getElementById('upload-preview').classList.add('hidden');
+                document.getElementById('upload-idle').classList.remove('hidden');
+                currentImgBase64 = null;
+                updateLiveChart();
+            } catch (e) { 
+                alert("Error saving: " + e.message); 
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = `<i data-lucide="check-circle" class="w-5 h-5"></i> Save Question`;
+                lucide.createIcons();
+            }
+        }
+
+        async function loadBank() {
+            if (!window.db || !window.user) return;
+            [1, 2].forEach(async (t) => {
+                const snap = await window.getDocs(window.collection(window.db, 'artifacts', window.appId, 'public', 'data', `bank_task${t}`));
+                const container = document.getElementById(`list-t${t}`);
+                container.innerHTML = "";
+                document.getElementById(`count-t${t}`).innerText = snap.size;
+                snap.forEach(d => {
+                    const data = d.data();
+                    const el = document.createElement('div');
+                    el.className = "p-3 bg-slate-50 rounded-lg flex justify-between items-center group border border-transparent hover:border-blue-100 transition-all";
+                    el.innerHTML = `
+                        <span class="text-[10px] font-bold truncate max-w-[80%]">${data.title}</span>
+                        <button onclick="deleteQ('${t}', '${d.id}')" class="text-slate-300 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity">
+                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                        </button>`;
+                    container.appendChild(el);
+                });
+                lucide.createIcons();
+            });
+        }
+
+        async function deleteQ(t, id) {
+            if(!confirm("Delete this question?")) return;
+            await window.deleteDoc(window.doc(window.db, 'artifacts', window.appId, 'public', 'data', `bank_task${t}`, id));
+            loadBank();
+        }
+
+        // --- SUBMISSIONS MANAGEMENT ---
+        async function loadSubs() {
+            if (!window.db || !window.user) return;
+            const container = document.getElementById('admin-subs-list');
+            container.innerHTML = `<p class="text-[10px] text-center p-4 text-slate-400 font-bold uppercase">Loading...</p>`;
+            
+            const snap = await window.getDocs(window.collection(window.db, 'artifacts', window.appId, 'public', 'data', 'submissions'));
+            container.innerHTML = "";
+            
+            if(snap.empty) {
+                container.innerHTML = `<p class="text-[10px] text-center p-4 text-slate-400 font-bold uppercase">No submissions</p>`;
+                return;
+            }
+
+            snap.forEach(d => {
+                const data = d.data();
+                const el = document.createElement('button');
+                el.onclick = () => viewSub(data);
+                el.className = "w-full text-left p-4 bg-white border border-slate-100 rounded-xl hover:shadow-md hover:border-blue-200 transition-all group flex flex-col gap-1";
+                el.innerHTML = `
+                    <span class="text-xs font-black text-slate-900 truncate">${data.name}</span>
+                    <span class="text-[9px] font-bold text-slate-400 truncate">${data.email}</span>
+                    <div class="flex justify-between items-center mt-2">
+                        <span class="text-[8px] font-black uppercase text-blue-600">${new Date(data.submittedAt?.toDate()).toLocaleDateString()}</span>
+                        <i data-lucide="chevron-right" class="w-3 h-3 text-slate-200 group-hover:text-blue-500"></i>
+                    </div>
+                `;
+                container.appendChild(el);
+            });
+            lucide.createIcons();
+        }
+
+        function viewSub(data) {
+            const detail = document.getElementById('admin-subs-detail');
+            detail.innerHTML = `
+                <div class="max-w-2xl mx-auto space-y-10 animate-in fade-in duration-300">
+                    <header class="border-b pb-8">
+                        <h1 class="text-3xl font-black text-slate-900 mb-2">${data.name}</h1>
+                        <p class="text-slate-400 font-bold uppercase text-xs tracking-widest">${data.email}</p>
+                    </header>
+                    <div class="space-y-12">
+                        <section>
+                            <h3 class="text-[10px] font-black uppercase text-blue-600 mb-4 tracking-tighter">Task 1: ${data.questions[0].title}</h3>
+                            <div class="p-8 bg-slate-50 rounded-[2rem] text-lg leading-relaxed whitespace-pre-wrap text-slate-700">${data.answers[0] || 'No response.'}</div>
+                            <div class="mt-4 text-[10px] font-bold text-slate-400 uppercase">${(data.answers[0] || '').split(/\s+/).filter(Boolean).length} words</div>
+                        </section>
+                        <section>
+                            <h3 class="text-[10px] font-black uppercase text-emerald-600 mb-4 tracking-tighter">Task 2: ${data.questions[1].title}</h3>
+                            <div class="p-8 bg-slate-50 rounded-[2rem] text-lg leading-relaxed whitespace-pre-wrap text-slate-700">${data.answers[1] || 'No response.'}</div>
+                             <div class="mt-4 text-[10px] font-bold text-slate-400 uppercase">${(data.answers[1] || '').split(/\s+/).filter(Boolean).length} words</div>
+                        </section>
+                    </div>
+                </div>
+            `;
+        }
+
+        // --- EXAM LOGIC ---
+        async function startTest() {
+            const n = document.getElementById('std-name').value.trim();
+            const e = document.getElementById('std-email').value.trim();
+            if(!n || !e) return alert("Please enter both Name and Email!");
+
+            try {
+                const pick = async (t) => {
+                    const snap = await window.getDocs(window.collection(window.db, 'artifacts', window.appId, 'public', 'data', `bank_task${t}`));
+                    const all = []; snap.forEach(d => all.push(d.data()));
+                    return all.length ? all[Math.floor(Math.random()*all.length)] : null;
+                };
+                const q1 = await pick(1); const q2 = await pick(2);
+                if(!q1 || !q2) return alert("The question bank is empty. Please contact the administrator.");
+                
+                testQuestions = [q1, q2];
+                document.getElementById('std-display-name').innerText = n;
+                document.getElementById('std-display-email').innerText = e;
+                document.getElementById('view-login').classList.add('hidden');
+                document.getElementById('view-exam').classList.remove('hidden');
+                switchExamPart(0); startTimer();
+            } catch(err) { alert(err.message); }
+        }
+
+        function renderExam() {
+            const q = testQuestions[currentTestIdx];
+            let chartHtml = "";
+            let unitHtml = "";
+            
+            if(currentTestIdx === 0) {
+                if(q.unit) {
+                    unitHtml = `<div class="mt-4 px-4 py-2 bg-blue-50 border border-blue-100 rounded-xl inline-flex items-center gap-2">
+                        <i data-lucide="info" class="w-4 h-4 text-blue-500"></i>
+                        <span class="text-xs font-bold text-blue-700 uppercase tracking-tight">Unit: ${q.unit}</span>
+                    </div>`;
+                }
+                
+                if(q.chartConfig) {
+                    try {
+                        const config = JSON.parse(q.chartConfig);
+                        const url = `https://quickchart.io/chart?c=${encodeURIComponent(JSON.stringify(config))}&w=600&h=400&bkg=white`;
+                        chartHtml = `<div class="mt-6 p-6 bg-white rounded-3xl shadow-lg border border-slate-100"><img src="${url}" class="w-full h-auto"></div>`;
+                    } catch(e) {}
+                }
+            }
+
+            document.getElementById('exam-question-side').innerHTML = `
+                <div class="inline-block px-3 py-1 bg-blue-100 text-blue-700 rounded-lg text-[10px] font-black uppercase mb-4 tracking-wider">Writing Task ${currentTestIdx+1}</div>
+                <h2 class="text-3xl font-black mb-4 text-slate-900 leading-tight">${q.title}</h2>
+                ${unitHtml}
+                <div class="text-lg leading-relaxed text-slate-700 bg-slate-50 p-8 rounded-3xl border border-slate-100 italic mt-6">${q.prompt}</div>
+                ${chartHtml}
+            `;
+            document.getElementById('exam-text').value = testAnswers[currentTestIdx];
+            updateWC();
+            lucide.createIcons();
+        }
+
+        function switchExamPart(i) {
+            testAnswers[currentTestIdx] = document.getElementById('exam-text').value;
+            currentTestIdx = i; 
+            renderExam();
+            document.getElementById('ex-btn-0').className = i===0 ? "px-6 py-2 rounded-lg text-[10px] font-black uppercase bg-blue-600 text-white shadow-sm" : "px-6 py-2 rounded-lg text-[10px] font-black uppercase bg-white text-slate-400";
+            document.getElementById('ex-btn-1').className = i===1 ? "px-6 py-2 rounded-lg text-[10px] font-black uppercase bg-blue-600 text-white shadow-sm" : "px-6 py-2 rounded-lg text-[10px] font-black uppercase bg-white text-slate-400";
+        }
+
+        function updateWC() {
+            const v = document.getElementById('exam-text').value.trim();
+            const count = v ? v.split(/\s+/).filter(Boolean).length : 0;
+            document.getElementById('exam-wc').innerText = `${count} words`;
+        }
+        document.getElementById('exam-text').addEventListener('input', updateWC);
+
+        function startTimer() {
+            timerId = setInterval(() => {
+                if(timerSeconds <= 0) { clearInterval(timerId); submitExam(true); return; }
+                timerSeconds--;
+                const m = Math.floor(timerSeconds/60);
+                const s = timerSeconds%60;
+                document.getElementById('exam-timer').innerText = `${m}:${s.toString().padStart(2,'0')}`;
+            }, 1000);
+        }
+
+        async function submitExam(auto = false) {
+            if(!auto && !confirm("Confirm your submission?")) return;
+            clearInterval(timerId);
+            
+            testAnswers[currentTestIdx] = document.getElementById('exam-text').value;
+            
+            const n = document.getElementById('std-name').value;
+            const e = document.getElementById('std-email').value;
+
+            try {
+                const colRef = window.collection(window.db, 'artifacts', window.appId, 'public', 'data', 'submissions');
+                await window.addDoc(colRef, {
+                    name: n,
+                    email: e,
+                    questions: testQuestions,
+                    answers: testAnswers,
+                    submittedAt: window.serverTimestamp()
+                });
+                
+                document.getElementById('view-exam').innerHTML = `
+                    <div class="h-full flex flex-col items-center justify-center bg-slate-50 p-6 text-center">
+                        <div class="bg-white p-16 rounded-[4rem] shadow-2xl max-w-lg border border-slate-100">
+                            <div class="w-24 h-24 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-8">
+                                <i data-lucide="check" class="w-12 h-12"></i>
+                            </div>
+                            <h1 class="text-4xl font-black text-slate-900 mb-4">Submission Complete</h1>
+                            <p class="text-slate-500 font-medium leading-relaxed mb-10">Your exam has been successfully recorded. Results will be delivered to <strong>${e}</strong> after evaluation.</p>
+                            <button onclick="location.reload()" class="bg-ielts text-white px-10 py-4 rounded-2xl font-black uppercase text-sm shadow-xl">Return to Entrance</button>
+                        </div>
+                    </div>
+                `;
+                lucide.createIcons();
+            } catch(err) {
+                alert("Submission error: " + err.message);
+            }
+        }
+
+        window.onload = () => { lucide.createIcons(); };
+    </script>
+</body>
+</html>
